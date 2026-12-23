@@ -12,7 +12,7 @@ fi
 case "${command}" in
   "install")
     package="${2:-}"
-    if [ "${package}" = "nvchad" ]; then
+    if [ "${package}" = "lazyvim" ]; then
       package="nvim"
     fi
 

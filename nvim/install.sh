@@ -2,7 +2,9 @@
 
 set -e
 
-echo "Setting up NvChad Neovim configuration..."
+echo "Setting up LazyVim Neovim configuration..."
+
+MIN_NVIM_VERSION="0.11.2"
 
 if [ -z "${DOTFILES_LOCATION}" ]; then
   DOTFILES_LOCATION="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,7 +21,7 @@ case "${OS}" in
     ;;
   *)
     echo "❌ Unsupported operating system: ${OS}."
-    echo "NvChad installation is configured for macOS and Linux only."
+    echo "LazyVim installation is configured for macOS and Linux only."
     exit 1
     ;;
 esac
@@ -57,7 +59,7 @@ get_nvim_version() {
 }
 
 # 1. Dependency checks and installation
-echo "Checking dependencies (Neovim >= 0.10, ripgrep, fd, make, C compiler)..."
+echo "Checking dependencies (Neovim >= ${MIN_NVIM_VERSION}, ripgrep, fd, make, C compiler)..."
 
 SUDO=""
 if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
@@ -72,8 +74,8 @@ if [ "${PLATFORM}" = "macos" ]; then
     if ! command -v nvim >/dev/null 2>&1; then
       echo "📦 Installing Neovim via Homebrew..."
       brew install neovim
-    elif ! version_ge "${NVIM_VER}" "0.10.0"; then
-      echo "📦 Neovim version ${NVIM_VER} is < 0.10.0. Upgrading via Homebrew..."
+    elif ! version_ge "${NVIM_VER}" "${MIN_NVIM_VERSION}"; then
+      echo "📦 Neovim version ${NVIM_VER} is < ${MIN_NVIM_VERSION}. Upgrading via Homebrew..."
       brew upgrade neovim
     fi
 
@@ -96,18 +98,22 @@ elif [ "${PLATFORM}" = "linux" ]; then
   NVIM_VER="$(get_nvim_version)"
   NEED_NVIM_INSTALL=false
 
-  if ! command -v nvim >/dev/null 2>&1 || ! version_ge "${NVIM_VER}" "0.10.0"; then
+  if ! command -v nvim >/dev/null 2>&1 || ! version_ge "${NVIM_VER}" "${MIN_NVIM_VERSION}"; then
     NEED_NVIM_INSTALL=true
   fi
 
   if command -v pacman >/dev/null 2>&1; then
     echo "📦 Arch Linux detected. Installing missing packages via pacman..."
     ${SUDO} pacman -S --needed --noconfirm neovim git ripgrep fd make gcc
-    NEED_NVIM_INSTALL=false
+    if version_ge "$(get_nvim_version)" "${MIN_NVIM_VERSION}"; then
+      NEED_NVIM_INSTALL=false
+    fi
   elif command -v dnf >/dev/null 2>&1; then
     echo "📦 Fedora/RHEL detected. Installing missing packages via dnf..."
     ${SUDO} dnf install -y neovim git ripgrep fd-find make gcc
-    NEED_NVIM_INSTALL=false
+    if version_ge "$(get_nvim_version)" "${MIN_NVIM_VERSION}"; then
+      NEED_NVIM_INSTALL=false
+    fi
   elif command -v apt-get >/dev/null 2>&1; then
     echo "📦 Debian/Ubuntu detected. Installing core dependencies via apt..."
     ${SUDO} apt-get update -y
@@ -121,7 +127,7 @@ elif [ "${PLATFORM}" = "linux" ]; then
   fi
 
   if [ "${NEED_NVIM_INSTALL}" = true ]; then
-    echo "📦 Fetching official Neovim binary release (>= 0.10) for Linux..."
+    echo "📦 Fetching official Neovim binary release (>= ${MIN_NVIM_VERSION}) for Linux..."
     ARCH="$(uname -m)"
     TARBALL_NAME=""
     case "${ARCH}" in
@@ -142,7 +148,7 @@ elif [ "${PLATFORM}" = "linux" ]; then
       export PATH="${HOME}/.local/bin:${PATH}"
       echo "✅ Neovim binary installed to ~/.local/bin/nvim"
     else
-      echo "⚠️  Could not auto-download Neovim for architecture ${ARCH}. Please install Neovim >= 0.10.0 manually."
+      echo "⚠️  Could not auto-download Neovim for architecture ${ARCH}. Please install Neovim >= ${MIN_NVIM_VERSION} manually."
     fi
   fi
 fi
@@ -150,21 +156,25 @@ fi
 # Final check for Neovim version
 if command -v nvim >/dev/null 2>&1; then
   CURRENT_VER="$(get_nvim_version)"
-  if version_ge "${CURRENT_VER}" "0.10.0"; then
+  if version_ge "${CURRENT_VER}" "${MIN_NVIM_VERSION}"; then
     echo "✅ Neovim ${CURRENT_VER} is ready."
   else
-    echo "⚠️  Neovim version ${CURRENT_VER} is installed, but NvChad requires >= 0.10.0."
+    echo "⚠️  Neovim version ${CURRENT_VER} is installed, but LazyVim requires >= ${MIN_NVIM_VERSION}."
   fi
 else
   echo "⚠️  Neovim was not found in PATH."
 fi
 
-# 2. Backup previous Neovim share/state if switching from another setup (e.g. LazyVim)
-if [ -d "${HOME}/.local/share/nvim/lazy" ] && [ ! -d "${HOME}/.local/share/nvim/lazy/NvChad" ]; then
-  SHARE_BACKUP="${HOME}/.local/share/nvim.backup.$(date +%Y%m%d%H%M%S)"
+# 2. Backup previous Neovim share/state/cache if switching from another setup (e.g. NvChad)
+if { [ -d "${HOME}/.local/share/nvim/lazy" ] && [ ! -d "${HOME}/.local/share/nvim/lazy/LazyVim" ]; } || [ -d "${HOME}/.local/share/nvim/base46" ]; then
+  BACKUP_TS="$(date +%Y%m%d%H%M%S)"
   echo "📦 Detected plugin data from another Neovim distribution."
-  echo "📦 Moving ~/.local/share/nvim to ${SHARE_BACKUP} to avoid plugin conflicts..."
-  mv "${HOME}/.local/share/nvim" "${SHARE_BACKUP}"
+  for dir in "${HOME}/.local/share/nvim" "${HOME}/.local/state/nvim" "${HOME}/.cache/nvim"; do
+    if [ -d "${dir}" ]; then
+      echo "📦 Moving ${dir} to ${dir}.backup.${BACKUP_TS} to avoid plugin conflicts..."
+      mv "${dir}" "${dir}.backup.${BACKUP_TS}"
+    fi
+  done
 fi
 
 # 3. Safe configuration linking
@@ -196,6 +206,7 @@ else
 fi
 
 echo ""
-echo "✨ NvChad setup completed!"
+echo "✨ LazyVim setup completed!"
 echo "🚀 Run 'nvim' in your terminal to bootstrap lazy.nvim and install plugins automatically."
+echo "💡 Use ':LazyExtras' inside Neovim to enable optional language and tool extras."
 echo "💡 Make sure you use a Nerd Font in your terminal for icons to display properly."
